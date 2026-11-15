@@ -261,7 +261,9 @@ def make_resume_plan(source=DEFAULT_SOURCE, histories=None):
     histories = [Path(x).resolve() for x in (histories if histories is not None else [DEFAULT_HISTORY])]
     if source in histories or len(set(histories)) != len(histories):
         raise ValueError("duplicate source/history")
-    config = pilot.load_config()
+    # Plan from the configuration the source run recorded, not the checked-in
+    # default: a pilot started with --config must stay resumable.
+    config = pilot.validate_config(copy.deepcopy(load_source(source)[0]["plan"]["config"]))
     manifest, rows, events = validate_source(source, config)
     known = uncertain = 0.0
     inputs = []
@@ -331,7 +333,7 @@ def record_text(record):
     return text
 
 
-def collect_cache(source_rows, source_events, current_events):
+def collect_cache(source_rows, source_events, current_events, config):
     cache, old_attempts = {}, {}
     # Source results carry the original request/response and ordinal turn log.
     for row in source_rows:
@@ -350,7 +352,7 @@ def collect_cache(source_rows, source_events, current_events):
             else:
                 cache[logical] = {"request": record["request"], "text": turn["raw"],
                                   "record": record, "source_turn": turn, "source_run_id": row["run_id"]}
-    attempts, results, _, _ = journal_attempts(current_events, pilot.load_config())
+    attempts, results, _, _ = journal_attempts(current_events, config)
     for call_id, attempt in attempts.items():
         key = tuple(attempt["trial_key"])
         logical = (key, attempt["turn_index"])
@@ -399,7 +401,7 @@ class ResumeBackend(h.Backend):
             return self.failed_turn(record)
         while True:
             events = read_jsonl(self.output / "calls.jsonl")
-            cache, attempts = collect_cache(self.source_rows, self.source_events, events)
+            cache, attempts = collect_cache(self.source_rows, self.source_events, events, self.plan["config"])
             logical = (self.key, index)
             history = attempts.get(logical, [])
             if any(item["request"] != expected for item in history):
@@ -540,7 +542,7 @@ def run_resume(plan, output, approval, *, sleep=time.sleep, amend=False):
                 raise ValueError("invalid continuation trial identity")
             validate_trial(row, plan["config"], {**source_results, **current_results})
         # Validate current call history before accessing credentials/network.
-        collect_cache(source_rows, source_events, read_jsonl(output / "calls.jsonl"))
+        collect_cache(source_rows, source_events, read_jsonl(output / "calls.jsonl"), plan["config"])
         done = source_keys | set(new_keys)
         manifest["status"] = "running"
         manifest.pop("stop_reason", None)
@@ -570,7 +572,7 @@ def run_resume(plan, output, approval, *, sleep=time.sleep, amend=False):
                         turn["ms"] = used["source_turn"]["ms"]
                     elif used["reused"]:
                         turn["ms"] = used["record"]["elapsed_ms"]
-                _, attempted = collect_cache(source_rows, source_events, read_jsonl(output / "calls.jsonl"))
+                _, attempted = collect_cache(source_rows, source_events, read_jsonl(output / "calls.jsonl"), plan["config"])
                 for index, turn in enumerate(row["turns"]):
                     turn["attempt_call_ids"] = [a["call_id"] for a in attempted.get((key, index), [])]
                 if len(backend.used) != 5:

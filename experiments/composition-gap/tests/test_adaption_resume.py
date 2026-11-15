@@ -101,6 +101,26 @@ def test_plan_accounts_for_both_original_runs_and_preserves_sources(sources, pla
     assert {p: p.read_bytes() for p in before} == before
 
 
+def test_plan_uses_source_configuration_not_checked_in_default(sources, plan, monkeypatch):
+    # A pilot started with --config must stay resumable when the default file differs.
+    first, second = sources
+    changed = pilot.load_config()
+    changed["max_credits"] *= 2
+    monkeypatch.setattr(pilot, "load_config", lambda *a, **k: copy.deepcopy(changed))
+    again = resume.make_resume_plan(second, [first])
+    assert again == plan
+    assert again["config"] != changed
+
+
+def test_plan_still_validates_the_source_configuration(sources, monkeypatch):
+    first, second = sources
+    real = pilot.validate_config
+    monkeypatch.setattr(pilot, "validate_config",
+                        lambda config: real({**config, "seeds": [1000]}))
+    with pytest.raises(ValueError, match="seeds"):
+        resume.make_resume_plan(second, [first])
+
+
 def test_complete_resume_replays_only_failed_turn_and_derives_24_unique_rows(tmp_path, sources, plan, monkeypatch):
     sent = install_fake(monkeypatch)
     original = rows(sources[1] / "trials.jsonl")

@@ -89,7 +89,7 @@ def audit(results_root=pilot.RESULTS):
             require(logical not in successes, "a recorded successful turn was resent")
         elif event["record"]["failure"] is None:
             successes.add(logical)
-    _, attempts_by_turn = resume.collect_cache(originals, source_events, events)
+    _, attempts_by_turn = resume.collect_cache(originals, source_events, events, config)
     maximum_attempts = max(map(len, attempts_by_turn.values()))
     require(maximum_attempts <= plan["max_attempts_per_turn"], "logical retry allowance exceeded")
 

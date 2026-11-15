@@ -40,7 +40,10 @@ def positive(value, name, integer=False):
 
 
 def load_config(path=DEFAULT_CONFIG):
-    config = json.loads(Path(path).read_text())
+    return validate_config(json.loads(Path(path).read_text()))
+
+
+def validate_config(config):
     required = {"study", "phase", "models", "seeds", "conditions", "authorizations", "wording",
                 "schedule_seed", "max_output_tokens", "expected_input_tokens", "input_token_budget",
                 "max_credits", "pricing_source", "pricing_checked"}
